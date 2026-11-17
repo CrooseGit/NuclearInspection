@@ -196,4 +196,19 @@ After running the above commands, a new folder named **`target`** will be create
 This enables communication between **Gwendolen** and **ROS (via ROS Bridge)**.  
 > If you're adding additional messages, modify the `.jar` file accordingly.
 
+---
+
+### Rust Integration
+- The Rust nodes can be built by running:
+```bash
+cargo build --manifest-path cargo_ws/Cargo.toml
+```
+- The tests for the Rust nodes can be ran using:
+```bash
+cargo test --manifest-path cargo_ws/Cargo.toml
+```
+- The cargo workspace will also be built during `catkin_make`
+  - All the Rust nodes will be compiled and symlinked in with the rest of the compiled artefacts.
+  - This means that the Rust nodes will be visible to `rosrun`,`roslaunch`,`rosnode`, etc just as all the 'regular' nodes are.
+- To create a new rust node, simply create a new package in the ./cargo_ws, add it to the Cargo workspace in ./cargo_ws/Cargo.toml, and then also to `RUST_NODES` in ./catkin_ws/src/rust_nodes/CMakeLists.txt (more detail can also be found there).
 
