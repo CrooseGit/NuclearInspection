@@ -12,6 +12,32 @@ use std_msgs::Bool;
 
 const PUBLISH_PERIOD: std::time::Duration = std::time::Duration::from_millis(50); // f: 20hz
 
+use vstd::prelude::*;
+verus! {
+
+#[allow(unused)]
+#[verifier::external_type_specification]
+#[verifier::external_body]
+pub struct ExTwist(Twist);
+
+/// Encodes the 4 decisions the orchestrator can make
+pub enum Decision {
+    UseNav,
+    Stop,
+    UseAgent,
+    Wait,
+}
+
+impl Decision {
+    /// Returns true for the safety-system decisions (Stop, UseAgent, Wait).
+    pub open spec fn ssdecision(&self) -> bool {
+        match self {
+            Self::UseNav => false,
+            Self::Stop | Self::UseAgent | Self::Wait => true,
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct OrchestratorState {
     pub stop_requested: bool,
@@ -21,39 +47,67 @@ pub struct OrchestratorState {
 }
 
 impl OrchestratorState {
-    /// Select the velocity command that should be published for the current state.
-    pub fn velocity_filter(&self) -> Option<Twist> {
+    /// Make orchestrator decision
+    pub fn decide(&self) -> (d: Decision)
+        ensures
+    // COMPLETENESS: method always returns a valid decision
+
+            d == Decision::UseAgent || d == Decision::Stop || d == Decision::Wait || d
+                == Decision::UseNav,
+            // SAFETY PRIORITY: If stop is requested --> SS decsisions only
+            self.stop_requested ==> d.ssdecision(),
+            self.stop_requested ==> d != Decision::UseNav,
+            // DETERMINISM: UseAgent only when a goal and command are ready
+            d == Decision::UseAgent ==> self.agent_goal_active && self.latest_agent_cmd.is_some(),
+            // DETERMINISM: UseNav only during normal operation
+            d == Decision::UseNav ==> !self.stop_requested && !self.agent_goal_active
+                && self.latest_nav_cmd.is_some(),
+            // MUTUAL EXCLUSION: UseAgent and UseNav are never together
+            !(d == Decision::UseNav && d == Decision::UseAgent),
+    {
         if self.stop_requested {
             if self.agent_goal_active {
-                if let Some(ref t) = self.latest_agent_cmd {
-                    info!("STOP active + agent goal -> forwarding agent cmd_vel");
-                    Some(t.clone())
+                if self.latest_agent_cmd.is_some() {
+                    //info!("STOP active + agent goal -> forwarding agent cmd_vel");
+                    return Decision::UseAgent;
                 } else {
-                    info!("STOP active + agent goal -> waiting for agent cmd_vel");
-                    None
+                    //info!("STOP active + agent goal -> waiting for agent cmd_vel");
+                    return Decision::Wait;
                 }
             } else {
-                info!("STOP active + no agent goal -> publishing zero");
-                Some(Twist::default())
+                //info!("STOP active + no agent goal -> publishing zero");
+                return Decision::Stop;
             }
         } else {
-            if self.agent_goal_active
-                && let Some(ref t) = self.latest_agent_cmd
-            {
-                info!("No stop + agent goal -> forwarding agent cmd_vel");
-                Some(t.clone())
-            } else if !self.agent_goal_active
-                && let Some(ref t) = self.latest_nav_cmd
-            {
-                info!("No stop + no agent goal -> forwarding nav cmd_vel");
-                Some(t.clone())
+            if self.agent_goal_active && self.latest_agent_cmd.is_some() {
+                //info!("No stop + agent goal -> forwarding agent cmd_vel");
+                return Decision::UseAgent;
+            } else if !self.agent_goal_active && self.latest_nav_cmd.is_some() {
+                //info!("No stop + no agent goal -> forwarding nav cmd_vel");
+                return Decision::UseNav;
             } else {
-                None
+                return Decision::Wait;
             }
         }
     }
 }
 
+} // verus!
+impl OrchestratorState {
+    /// Maps decisions to the correct velocity
+    fn get_velocity(&self, decision: Decision) -> Option<Twist> {
+        match decision {
+            Decision::UseNav => self.latest_nav_cmd.clone(),
+            Decision::Stop => Some(Twist::default()),
+            Decision::UseAgent => self.latest_agent_cmd.clone(),
+            Decision::Wait => None,
+        }
+    }
+    /// Select the velocity command that should be published for the current state.
+    pub fn velocity_filter(&self) -> Option<Twist> {
+        self.get_velocity(self.decide())
+    }
+}
 pub struct TopicInterfaces<T: TopicProvider> {
     nav_cmd_vel: T::Subscriber<Twist>,
     agent_cmd_vel: T::Subscriber<Twist>,

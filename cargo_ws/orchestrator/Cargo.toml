@@ -3,11 +3,15 @@ name = "orchestrator"
 version = "0.1.0"
 edition = "2024"
 
+[package.metadata.verus]
+verify = true
+
 [dependencies]
 env_logger = "0.11.11"
 log = "0.4.34"
 roslibrust = { version = "0.26.0", features = [ "codegen", "ros1"] }
 tokio = { version = "1.54.1", features = ["full"] }
+vstd = "=0.0.0-2026-11-01-0251"
 
 [dev-dependencies]
 roslibrust = { version = "0.26.0", features = ["mock"] }
